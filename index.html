@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Habit Tracker</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #efede7; font-family: "Inter", system-ui, sans-serif; }
+    input[type=range] { accent-color: #7a5535; }
+    ::-webkit-scrollbar { height: 4px; } 
+    ::-webkit-scrollbar-track { background: #f0ebe2; }
+    ::-webkit-scrollbar-thumb { background: #c4a882; border-radius: 2px; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    const YEARS = Array.from({length: 10}, (_, i) => 2021 + i);
+    const DN = ['Su','Mo','Tu','We','Th','Fr','Sa'];
+    const DEFAULT_HABITS = ['Wake up at 06:00','Meditation','GYM','Cold Shower','Work','Read 10 pages','Learn a skill','No sugar','No alcohol','Limit social media','Planning','Sleep before 11:00'];
+
+    function getDays(y, m) { return new Date(y, m + 1, 0).getDate(); }
+    function getDN(y, m, d) { return DN[new Date(y, m, d).getDay()]; }
+    function pctColor(p) { return p >= 70 ? '#5a8a5a' : p >= 40 ? '#b07800' : '#b05040'; }
+
+    function Donut({ pct }) {
+      const r = 30, cx = 38, cy = 38, sw = 8;
+      const circ = 2 * Math.PI * r, dash = (pct / 100) * circ;
+      return (
+        <svg width="76" height="76" viewBox="0 0 76 76">
+          <circle cx={cx} cy={cy} r={r} fill="none" stroke="#e0d4c0" strokeWidth={sw} />
+          <circle cx={cx} cy={cy} r={r} fill="none" stroke="#6b4f2e" strokeWidth={sw}
+            strokeDasharray={`${dash} ${circ - dash}`} strokeLinecap="round" transform={`rotate(-90 ${cx} ${cy})`} />
+          <text x={cx} y={cy} textAnchor="middle" dominantBaseline="middle" fontSize="11" fontWeight="700" fill="#3d2b1a">{pct}%</text>
+        </svg>
+      );
+    }
+
+    function Bars({ data, color = "#6b4f2e" }) {
+      const n = data.length;
+      if (!n) return <div style={{ height: 56 }} />;
+      const H = 56, bw = Math.max(3, Math.floor(260 / n) - 1);
+      return (
+        <svg width="100%" height={H} viewBox={`0 0 ${n * (bw + 1)} ${H}`} preserveAspectRatio="none">
+          {data.map((v, i) => {
+            const bh = Math.max(2, (v / 100) * (H - 4));
+            return <rect key={i} x={i * (bw + 1)} y={H - 4 - bh} width={bw} height={bh} fill={color} rx={1} opacity="0.85" />;
+          })}
+        </svg>
+      );
+    }
+
+    function Lines({ m1, m2 }) {
+      const n = m1.length;
+      if (n < 2) return <div style={{ height: 64 }} />;
+      const W = 400, H = 58, xS = W / (n - 1), toY = v => H - (v / 10) * H;
+      const p1 = m1.map((v, i) => `${i * xS},${toY(v)}`).join(' ');
+      const p2 = m2.map((v, i) => `${i * xS},${toY(v)}`).join(' ');
+      return (
+        <svg width="100%" height={H + 4} viewBox={`0 0 ${W} ${H + 4}`} preserveAspectRatio="none">
+          <polyline points={p1} fill="none" stroke="#6b4f2e" strokeWidth="1.8" />
+          <polyline points={p2} fill="none" stroke="#b8956a" strokeWidth="1.5" strokeDasharray="4,2" />
+        </svg>
+      );
+    }
+
+    function App() {
+      const now = new Date();
+      const [yr, setYr] = useState(now.getFullYear());
+      const [mo, setMo] = useState(now.getMonth());
+      const [habits, setHabits] = useState(DEFAULT_HABITS);
+      const [checked, setChecked] = useState({});
+      const [mood, setMood] = useState({});
+      const [newH, setNewH] = useState('');
+      const [aDay, setADay] = useState(now.getDate());
+      const [dragIdx, setDragIdx] = useState(null);
+      const [dragOver, setDragOver] = useState(null);
+
+      useEffect(() => {
+        try {
+          const saved = localStorage.getItem('habitTrackerData');
+          if (saved) {
+            const d = JSON.parse(saved);
+            if (d.habits) setHabits(d.habits);
+            if (d.checked) setChecked(d.checked);
+            if (d.mood) setMood(d.mood);
+          }
+        } catch {}
+      }, []);
+
+      useEffect(() => {
+        try { localStorage.setItem('habitTrackerData', JSON.stringify({ habits, checked, mood })); } catch {}
+      }, [habits, checked, mood]);
+
+      const days = getDays(yr, mo);
+      const ck = (hi, d) => `${yr}-${mo}-${hi}-${d}`;
+      const mk = d => `${yr}-${mo}-${d}`;
+      const toggle = (hi, d) => setChecked(p => ({ ...p, [ck(hi, d)]: !p[ck(hi, d)] }));
+      const isOn = (hi, d) => !!checked[ck(hi, d)];
+      const hDone = hi => Array.from({ length: days }, (_, i) => isOn(hi, i + 1)).filter(Boolean).length;
+      const dDone = d => habits.filter((_, i) => isOn(i, d)).length;
+
+      const tGoal = habits.length * days;
+      const tDone = habits.reduce((s, _, i) => s + hDone(i), 0);
+      const oPct = tGoal ? Math.round(tDone / tGoal * 100) : 0;
+
+      const wPct = Array.from({ length: 5 }, (_, w) => {
+        let dn = 0, gl = 0;
+        for (let d = w * 7 + 1; d <= Math.min(w * 7 + 7, days); d++) { dn += dDone(d); gl += habits.length; }
+        return gl ? Math.round(dn / gl * 100) : 0;
+      }).filter((_, w) => w * 7 + 1 <= days);
+
+      const dPct = Array.from({ length: days }, (_, i) => habits.length ? Math.round(dDone(i + 1) / habits.length * 100) : 0);
+      const gMood = d => mood[mk(d)] || { mood: 5, motivation: 5 };
+      const sMood = (d, f, v) => setMood(p => ({ ...p, [mk(d)]: { ...gMood(d), [f]: +v } }));
+      const top = [...habits].map((name, i) => ({ name, pct: days ? Math.round(hDone(i) / days * 100) : 0 })).sort((a, b) => b.pct - a.pct).slice(0, 10);
+
+      const addH = () => { if (newH.trim()) { setHabits(p => [...p, newH.trim()]); setNewH(''); } };
+      const delH = i => setHabits(p => p.filter((_, j) => j !== i));
+      const onDragStart = i => setDragIdx(i);
+      const onDragOver = (e, i) => { e.preventDefault(); setDragOver(i); };
+      const onDrop = i => {
+        if (dragIdx === null || dragIdx === i) { setDragIdx(null); setDragOver(null); return; }
+        setHabits(p => { const a = [...p]; const [item] = a.splice(dragIdx, 1); a.splice(i, 0, item); return a; });
+        setDragIdx(null); setDragOver(null);
+      };
+
+      const tm = gMood(aDay);
+      const m1 = Array.from({ length: days }, (_, i) => gMood(i + 1).mood);
+      const m2 = Array.from({ length: days }, (_, i) => gMood(i + 1).motivation);
+      const isToday = d => d === now.getDate() && mo === now.getMonth() && yr === now.getFullYear();
+
+      const weeks = [];
+      for (let w = 0; w * 7 + 1 <= days; w++)
+        weeks.push(Array.from({ length: 7 }, (_, j) => { const d = w * 7 + j + 1; return d <= days ? d : null; }));
+
+      const BG = '#efede7';
+      const CARD_WHITE = { background: '#fff', borderRadius: '10px', padding: '12px' };
+      const CARD_BROWN = { background: '#7a5535', borderRadius: '10px', padding: '12px' };
+      const CARD_BROWN_LIGHT = { background: '#c4976a', borderRadius: '10px', padding: '12px' };
+      const CARD_CREAM = { background: '#f5ede0', borderRadius: '10px', padding: '12px' };
+      const SEL = { width: '100%', border: '1px solid #d4b896', borderRadius: '4px', padding: '3px 5px', fontSize: '10px', background: '#fff', outline: 'none', color: '#3d2b1a' };
+      const CELL = { width: '20px', flexShrink: 0, textAlign: 'center' };
+      const appWidth = `${135 + Math.ceil(31 / 7) * 7 * 20 + 130 + 22 + 40}px`;
+
+      return (
+        <div style={{ background: BG, minHeight: '100vh', color: '#3d2b1a', padding: '11px', fontSize: '11px', minWidth: appWidth }}>
+
+          {/* TOP ROW */}
+          <div style={{ display: 'flex', gap: '9px', marginBottom: '9px', alignItems: 'stretch', width: '100%' }}>
+            <div style={{ ...CARD_BROWN, width: '120px', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <div style={{ textAlign: 'center' }}>
+                <div style={{ fontWeight: 800, fontSize: '12px', letterSpacing: '-0.4px', color: '#f5ede0' }}>HABIT TRACKER</div>
+                <div style={{ fontSize: '9px', color: '#d4b896', marginTop: '1px' }}>— {MONTHS[mo]} —</div>
+              </div>
+              <div style={{ background: '#5c3d1e', borderRadius: '6px', padding: '7px', flex: 1 }}>
+                <div style={{ fontWeight: 700, fontSize: '8px', color: '#d4b896', textTransform: 'uppercase', letterSpacing: '0.4px', textAlign: 'center', marginBottom: '6px' }}>Calendar Settings</div>
+                <div style={{ marginBottom: '5px' }}>
+                  <div style={{ fontSize: '8px', color: '#a07850', marginBottom: '2px' }}>YEARS</div>
+                  <select value={yr} onChange={e => setYr(+e.target.value)} style={SEL}>
+                    {YEARS.map(y => <option key={y} value={y}>{y}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <div style={{ fontSize: '8px', color: '#a07850', marginBottom: '2px' }}>Month</div>
+                  <select value={mo} onChange={e => setMo(+e.target.value)} style={SEL}>
+                    {MONTHS.map((m, i) => <option key={i} value={i}>{m}</option>)}
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div style={{ ...CARD_WHITE, flex: 1 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '9px', color: '#b8956a', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '4px' }}>Daily Progress</div>
+                  <Bars data={dPct} />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '8px', color: '#c4a882', marginTop: '2px' }}>
+                    <span>1</span><span>{Math.ceil(days / 2)}</span><span>{days}</span>
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '9px', color: '#b8956a', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '4px' }}>Weekly Progress</div>
+                  <Bars data={wPct} color="#b8956a" />
+                  <div style={{ display: 'flex', justifyContent: 'space-around', fontSize: '8px', color: '#c4a882', marginTop: '2px' }}>
+                    {wPct.map((_, i) => <span key={i}>W{i + 1}</span>)}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div style={{ ...CARD_BROWN_LIGHT, flexShrink: 0, flexGrow: 0, display: 'flex', gap: '8px', alignItems: 'center', justifyContent: 'center' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                {[['Goal', tGoal, '#f5ede0'], ['Completed', tDone, '#f5ede0'], ['Left', tGoal - tDone, tGoal - tDone > 0 ? '#ffcfb0' : '#c0f0c0']].map(([lbl, val, clr]) => (
+                  <div key={lbl} style={{ background: 'rgba(0,0,0,0.15)', borderRadius: '6px', padding: '5px 10px', textAlign: 'center', minWidth: '70px' }}>
+                    <div style={{ fontSize: '8px', color: '#f5e0c8', marginBottom: '2px' }}>{lbl}</div>
+                    <div style={{ fontSize: '17px', fontWeight: 700, color: clr, lineHeight: 1.1 }}>{val}</div>
+                  </div>
+                ))}
+              </div>
+              <div style={{ background: 'rgba(0,0,0,0.15)', borderRadius: '6px', padding: '8px', textAlign: 'center' }}>
+                <div style={{ fontWeight: 700, fontSize: '8px', color: '#f5e0c8', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '4px' }}>Overall Stats</div>
+                <Donut pct={oPct} />
+              </div>
+            </div>
+          </div>
+
+          {/* HABIT GRID */}
+          <div style={{ ...CARD_WHITE, marginBottom: '9px', width: '100%', overflowX: 'auto' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+              <div style={{ fontWeight: 700, fontSize: '13px', color: '#3d2b1a' }}>My Habits</div>
+              <div style={{ display: 'flex', gap: '5px' }}>
+                <input value={newH} onChange={e => setNewH(e.target.value)} onKeyDown={e => e.key === 'Enter' && addH()}
+                  placeholder="Add a new habit..."
+                  style={{ border: '1px solid #d4b896', borderRadius: '5px', padding: '4px 9px', fontSize: '10px', width: '150px', outline: 'none', background: '#fdf8f2', color: '#3d2b1a' }} />
+                <button onClick={addH}
+                  style={{ background: '#7a5535', color: '#f5ede0', border: 'none', borderRadius: '5px', padding: '4px 12px', cursor: 'pointer', fontSize: '10px', fontWeight: 600 }}>
+                  + Add
+                </button>
+              </div>
+            </div>
+
+            <div style={{ minWidth: `${135 + weeks.length * 7 * 20 + 130}px` }}>
+              <div style={{ display: 'flex', borderBottom: '1px solid #e8d5b7', marginBottom: '2px' }}>
+                <div style={{ width: '135px', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: '11px', color: '#7a5535', background: '#fdf8f2', borderRadius: '6px 0 0 0', padding: '4px 0' }}>
+                  My Habits
+                </div>
+                <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+                  <div style={{ display: 'flex', paddingBottom: '2px' }}>
+                    {weeks.map((_, wi) => (
+                      <div key={wi} style={{ width: `${7 * 20}px`, flexShrink: 0, textAlign: 'center', fontSize: '9px', fontWeight: 700, color: '#b8956a', borderLeft: '1px solid #e8d5b7', background: wi % 2 === 0 ? '#fdf8f2' : '#fff', borderRadius: '3px 3px 0 0' }}>
+                        Week {wi + 1}
+                      </div>
+                    ))}
+                    <div style={{ width: '130px', flexShrink: 0, textAlign: 'center', fontSize: '9px', fontWeight: 700, color: '#b8956a', borderLeft: '1px solid #e8d5b7' }}>Analysis</div>
+                  </div>
+                  <div style={{ display: 'flex', marginBottom: '2px' }}>
+                    {weeks.map((wk, wi) => (
+                      <div key={wi} style={{ display: 'flex', borderLeft: '1px solid #ede0cc', background: wi % 2 === 0 ? '#fdf8f2' : '#fff' }}>
+                        {wk.map((d, j) => (
+                          <div key={j} style={CELL}>
+                            {d ? (<>
+                              <div style={{ fontSize: '8px', color: '#c4a882' }}>{getDN(yr, mo, d)}</div>
+                              <div style={{ fontSize: '8px', fontWeight: isToday(d) ? 800 : 400, color: isToday(d) ? '#7a5535' : '#b8956a' }}>{d}</div>
+                            </>) : <div style={{ height: '26px' }} />}
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                    <div style={{ width: '130px', flexShrink: 0, borderLeft: '1px solid #ede0cc', display: 'grid', gridTemplateColumns: '22px 22px 20px 1fr 24px', gap: '2px', padding: '0 6px', alignItems: 'end' }}>
+                      {['Goal', 'Act', 'Left', 'Prog', '%'].map(t => (
+                        <div key={t} style={{ fontSize: '8px', color: '#c4a882', textAlign: 'center' }}>{t}</div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {habits.map((h, hi) => {
+                const done = hDone(hi), left = days - done, pct = days ? Math.round(done / days * 100) : 0;
+                return (
+                  <div key={hi}
+                    draggable
+                    onDragStart={() => onDragStart(hi)}
+                    onDragOver={e => onDragOver(e, hi)}
+                    onDrop={() => onDrop(hi)}
+                    onDragEnd={() => { setDragIdx(null); setDragOver(null); }}
+                    style={{ display: 'flex', alignItems: 'center', marginBottom: '2px', opacity: dragIdx === hi ? 0.4 : 1, background: dragOver === hi && dragIdx !== hi ? '#f5ede0' : 'transparent', borderRadius: '4px', transition: 'background 0.1s' }}>
+                    <div style={{ width: '135px', flexShrink: 0, display: 'flex', alignItems: 'center', gap: '3px', paddingRight: '5px' }}>
+                      <span style={{ color: '#d4b896', cursor: 'grab', fontSize: '11px', flexShrink: 0, userSelect: 'none' }}>⠿</span>
+                      <button onClick={() => delH(hi)} style={{ background: 'none', border: 'none', color: '#c4a882', cursor: 'pointer', fontSize: '13px', padding: '0', lineHeight: 1, flexShrink: 0 }}>×</button>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '10px', fontWeight: 500, color: '#3d2b1a' }}>{h}</span>
+                    </div>
+                    {weeks.map((wk, wi) => (
+                      <div key={wi} style={{ display: 'flex', borderLeft: '1px solid #ede0cc', background: wi % 2 === 0 ? '#fdf8f2' : '#fff' }}>
+                        {wk.map((d, j) => (
+                          <div key={j} style={CELL}>
+                            {d ? (
+                              <div onClick={() => toggle(hi, d)}
+                                style={{ width: '13px', height: '13px', borderRadius: '2px', border: `1.5px solid ${isOn(hi, d) ? '#7a5535' : '#d4b896'}`, background: isOn(hi, d) ? '#7a5535' : 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto', transition: 'all 0.08s' }}>
+                                {isOn(hi, d) && <span style={{ color: '#f5ede0', fontSize: '8px', fontWeight: 800, lineHeight: 1 }}>✓</span>}
+                              </div>
+                            ) : <div style={{ width: '13px', height: '13px', margin: '0 auto' }} />}
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                    <div style={{ width: '130px', flexShrink: 0, borderLeft: '1px solid #ede0cc', display: 'grid', gridTemplateColumns: '22px 22px 20px 1fr 24px', gap: '2px', padding: '0 6px', alignItems: 'center' }}>
+                      <span style={{ fontSize: '9px', color: '#b8956a', textAlign: 'center' }}>{days}</span>
+                      <span style={{ fontSize: '9px', color: '#b8956a', textAlign: 'center' }}>{done}</span>
+                      <span style={{ fontSize: '9px', color: '#b8956a', textAlign: 'center' }}>{left}</span>
+                      <div style={{ height: '5px', background: `linear-gradient(to right,#7a5535 ${pct}%,#e8d5b7 ${pct}%)`, borderRadius: '3px' }} />
+                      <span style={{ fontSize: '9px', fontWeight: 700, textAlign: 'center', color: pctColor(pct) }}>{pct}%</span>
+                    </div>
+                  </div>
+                );
+              })}
+              {habits.length === 0 && <div style={{ textAlign: 'center', padding: '16px', color: '#c4a882' }}>No habits yet. Add one above!</div>}
+            </div>
+          </div>
+
+          {/* BOTTOM ROW */}
+          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '9px' }}>
+            <div style={CARD_CREAM}>
+              <div style={{ fontWeight: 700, fontSize: '12px', marginBottom: '8px', color: '#3d2b1a' }}>Mental State</div>
+              <div style={{ overflowX: 'auto', marginBottom: '8px' }}>
+                <div style={{ minWidth: `${80 + days * 22}px` }}>
+                  <div style={{ display: 'flex', marginBottom: '3px' }}>
+                    <div style={{ width: '80px', flexShrink: 0, fontSize: '9px', color: '#b8956a' }}>Day</div>
+                    {Array.from({ length: days }, (_, i) => (
+                      <div key={i} style={{ width: '22px', flexShrink: 0, textAlign: 'center', fontSize: '8px', color: '#c4a882' }}>{i + 1}</div>
+                    ))}
+                  </div>
+                  {[['Mood', 'mood'], ['Motivation', 'motivation']].map(([lbl, field]) => (
+                    <div key={field} style={{ display: 'flex', alignItems: 'center', marginBottom: '3px' }}>
+                      <div style={{ width: '80px', flexShrink: 0, fontSize: '10px', fontWeight: 600, color: '#5c3d1e' }}>{lbl}</div>
+                      {Array.from({ length: days }, (_, i) => {
+                        const v = gMood(i + 1)[field];
+                        return (
+                          <div key={i} onClick={() => setADay(i + 1)}
+                            style={{ width: '22px', flexShrink: 0, textAlign: 'center', fontSize: '9px', fontWeight: 600, cursor: 'pointer', color: pctColor(v * 10), background: aDay === i + 1 ? '#e8d5b7' : 'transparent', borderRadius: '3px' }}>
+                            {v}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <Lines m1={m1} m2={m2} />
+              <div style={{ display: 'flex', gap: '14px', fontSize: '9px', color: '#b8956a', marginTop: '3px', marginBottom: '10px' }}>
+                <span>— Mood</span><span>- - Motivation</span>
+              </div>
+              <div style={{ borderTop: '1px solid #d4b896', paddingTop: '9px' }}>
+                <div style={{ fontSize: '10px', color: '#7a5535', marginBottom: '6px', fontWeight: 600 }}>Edit — Day {aDay}</div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  {[['Mood', 'mood'], ['Motivation', 'motivation']].map(([lbl, field]) => (
+                    <div key={field}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', marginBottom: '3px', color: '#5c3d1e' }}>
+                        <span>{lbl}</span><span style={{ fontWeight: 700 }}>{tm[field]}/10</span>
+                      </div>
+                      <input type="range" min={1} max={10} step={1} value={tm[field]}
+                        onChange={e => sMood(aDay, field, e.target.value)} style={{ width: '100%' }} />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div style={CARD_BROWN}>
+              <div style={{ fontWeight: 700, fontSize: '11px', color: '#f5ede0', marginBottom: '8px' }}>TOP 10 DAILY HABIT</div>
+              {top.map((h, i) => (
+                <div key={i} style={{ display: 'flex', alignItems: 'center', padding: '4px 0', borderBottom: '1px solid rgba(255,255,255,0.1)', gap: '5px', fontSize: '10px' }}>
+                  <span style={{ color: '#b8956a', width: '13px', textAlign: 'right', flexShrink: 0, fontSize: '9px' }}>{i + 1}</span>
+                  <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#f5ede0' }}>{h.name}</span>
+                  <span style={{ fontWeight: 700, flexShrink: 0, color: h.pct >= 70 ? '#a0e0a0' : h.pct >= 40 ? '#ffd080' : '#ffb0a0' }}>{h.pct}%</span>
+                </div>
+              ))}
+              {top.length === 0 && <div style={{ color: '#b8956a', fontSize: '11px', textAlign: 'center', paddingTop: '12px' }}>No habits yet</div>}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
